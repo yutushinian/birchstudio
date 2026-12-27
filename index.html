@@ -3014,6 +3014,74 @@ else{setTimeout(b3Boot,900);}
   }, 500);
 })();
 </script>
+<script id="blGalleryGuard">
+(function () {
+  'use strict';
+  /* 臻品橱窗兜底：loadGallery() 原本只在 gallery 表为 0 条时才用 FALLBACK_GALLERY，
+     若数据库被清空后只剩 1 条，其余内置臻品就会全部消失。这里在数据库结果基础上
+     合并内置精选（按名称去重），保证橱窗/首页臻选始终完整；后台管理仍只显示真实
+     数据库商品，避免对内置项执行编辑/删除报错。 */
+  var installed = false;
+  function builtinItems() {
+    try {
+      if (typeof FALLBACK_GALLERY === 'undefined' || !Array.isArray(FALLBACK_GALLERY)) return [];
+      return FALLBACK_GALLERY.map(function (x) {
+        return {
+          id: -1000 - (x.id || 0), name: x.name, design: x.design || '',
+          imageUrl: x.imageUrl || '',
+          image: (typeof fullImg === 'function') ? fullImg(x.imageUrl || '') : '',
+          featured: x.featured === true, recommended: x.recommended === true,
+          sort: x.sort || 0, price: x.price || '', originalPrice: x.originalPrice || '',
+          __blBuiltin: true
+        };
+      });
+    } catch (e) { return []; }
+  }
+  function mergeBuiltins() {
+    try {
+      if (typeof galleryItems === 'undefined' || !Array.isArray(galleryItems)) return;
+      var names = {};
+      galleryItems.forEach(function (x) { if (x && x.name) names[x.name] = 1; });
+      var extra = builtinItems().filter(function (x) { return !names[x.name]; });
+      if (extra.length) galleryItems = galleryItems.concat(extra);
+    } catch (e) { console.warn('blGalleryGuard merge:', e); }
+  }
+  function install() {
+    if (installed) return true;
+    if (typeof window.loadGallery !== 'function') return false;
+    installed = true;
+    var origLoad = window.loadGallery;
+    window.loadGallery = function () {
+      var r = origLoad.apply(this, arguments);
+      return Promise.resolve(r).then(function (v) { mergeBuiltins(); return v; },
+                                       function (e) { mergeBuiltins(); throw e; });
+    };
+    if (typeof window.renderGalleryAdmin === 'function') {
+      var origAdmin = window.renderGalleryAdmin;
+      window.renderGalleryAdmin = function () {
+        var all = (typeof galleryItems !== 'undefined') ? galleryItems : null;
+        try {
+          if (all) galleryItems = all.filter(function (x) { return !x.__blBuiltin; });
+          return origAdmin.apply(this, arguments);
+        } finally {
+          if (all) galleryItems = all;
+        }
+      };
+    }
+    /* 立即补一次，让首页「臻选推荐」也同步恢复 */
+    try {
+      Promise.resolve(window.loadGallery()).then(function () {
+        if (typeof window.renderLuxPicks === 'function') window.renderLuxPicks();
+        if (typeof window.initHero === 'function') window.initHero();
+      }).catch(function () {});
+    } catch (e) {}
+    return true;
+  }
+  install();
+  document.addEventListener('DOMContentLoaded', function () { setTimeout(install, 0); });
+  window.addEventListener('load', function () { setTimeout(install, 0); });
+})();
+</script>
 </body>
 
 </html>
